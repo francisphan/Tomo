@@ -1271,5 +1271,300 @@
         "end": null
       }
     ]
+  },
+  {
+    "id": "demon-slayer",
+    "title": "Demon Slayer",
+    "folder": "Demon Slayer - Kimetsu no Yaiba",
+    "status": "complete",
+    "source": "https://kimetsu-no-yaiba.fandom.com/wiki/Story_Arcs",
+    "arcs": [
+      {
+        "part": "Unwavering Resolve",
+        "name": "Final Selection",
+        "start": 1,
+        "end": 9,
+        "summary": "Tanjiro's family is slaughtered and his sister Nezuko turned into a demon; he trains to join the Demon Slayer Corps."
+      },
+      {
+        "part": "Unwavering Resolve",
+        "name": "Kidnapper's Bog",
+        "start": 10,
+        "end": 13,
+        "summary": "Tanjiro's first mission: a demon snatching girls through the ground of a town."
+      },
+      {
+        "part": "Unwavering Resolve",
+        "name": "Asakusa",
+        "start": 14,
+        "end": 19,
+        "summary": "In Tokyo, Tanjiro crosses paths with Muzan Kibutsuji and meets the demon doctor Tamayo."
+      },
+      {
+        "part": "Unwavering Resolve",
+        "name": "Tsuzumi Mansion",
+        "start": 20,
+        "end": 27,
+        "summary": "Tanjiro, Zenitsu and Inosuke fight their way through a drum-wielding demon's shifting house."
+      },
+      {
+        "part": "Unwavering Resolve",
+        "name": "Mount Natagumo",
+        "start": 28,
+        "end": 44,
+        "summary": "A Slayer squad is trapped on a mountain ruled by a family of spider demons."
+      },
+      {
+        "part": "Unwavering Resolve",
+        "name": "Rehabilitation Training",
+        "start": 45,
+        "end": 53,
+        "summary": "Tanjiro is tried before the Hashira, then recovers and trains at the Butterfly Mansion."
+      },
+      {
+        "name": "Mugen Train",
+        "start": 54,
+        "end": 66,
+        "summary": "Tanjiro and the Flame Hashira Rengoku board a train where passengers keep vanishing."
+      },
+      {
+        "name": "Entertainment District",
+        "start": 67,
+        "end": 97,
+        "summary": "The Sound Hashira Uzui leads the trio into the red-light district to find his missing wives."
+      },
+      {
+        "name": "Swordsmith Village",
+        "start": 98,
+        "end": 127,
+        "summary": "Upper Rank demons attack the hidden village where the Corps' swords are forged."
+      },
+      {
+        "name": "Hashira Training",
+        "start": 128,
+        "end": 139,
+        "summary": "The Hashira put every Slayer through training to prepare for Muzan."
+      },
+      {
+        "part": "Final Battle",
+        "name": "Infinity Castle",
+        "start": 140,
+        "end": 183,
+        "summary": "Muzan drops the Corps into his fortress and the Upper Ranks."
+      },
+      {
+        "part": "Final Battle",
+        "name": "Sunrise Countdown",
+        "start": 184,
+        "end": 205,
+        "summary": "The fight against Muzan spills into the streets as dawn approaches."
+      }
+    ]
+  },
+  {
+    "id": "solo-leveling",
+    "title": "Solo Leveling",
+    "status": "complete",
+    "source": "https://solo-leveling.fandom.com/wiki/Story_Arcs",
+    "note": "Webtoon chapters. Ch. 61 is listed in both Demon Castle and Retesting Rank on the wiki. Ch. 0 (a short prologue) has no arc. Ch. 180–200 are the side story.",
+    "arcs": [
+      {
+        "name": "D-Rank Dungeon",
+        "start": 1,
+        "end": 10,
+        "summary": "E-Rank hunter Sung Jinwoo's raid party finds a hidden second dungeon inside a D-Rank gate, and it is a trap."
+      },
+      {
+        "name": "Reawakening",
+        "start": 11,
+        "end": 12,
+        "summary": "Jinwoo wakes in hospital to find the System, which makes him stronger with every quest."
+      },
+      {
+        "name": "Instant Dungeon",
+        "start": 13,
+        "end": 17,
+        "summary": "Jinwoo hunts solo for the first time in an E-Rank instant dungeon."
+      },
+      {
+        "name": "Dungeon & Lizards",
+        "start": 18,
+        "end": 24,
+        "summary": "A C-Rank strike squad for quick money; the friendly hunters are not what they seem."
+      },
+      {
+        "name": "Dungeon & Prisoners",
+        "start": 25,
+        "end": 34,
+        "summary": "One last raid with the Double Dungeon survivors, shadowed by probational prisoners and their supervisor."
+      },
+      {
+        "name": "Yoo Jinho Raid Party",
+        "start": 35,
+        "end": 37,
+        "summary": "Jinwoo and Jinho clear C-Rank dungeons so fast the White Tiger Guild takes notice."
+      },
+      {
+        "name": "Job Change",
+        "start": 38,
+        "end": 45,
+        "summary": "A System quest drops Jinwoo among armored soldiers and a red knight guarding an empty throne."
+      },
+      {
+        "name": "Red Gate",
+        "start": 46,
+        "end": 55,
+        "summary": "A White Tiger Guild training raid goes wrong when the gate turns red."
+      },
+      {
+        "name": "Demon Castle",
+        "start": 56,
+        "end": 61,
+        "summary": "Jinwoo enters the Demon Castle and finds a recipe that could cure his mother."
+      },
+      {
+        "name": "Retesting Rank",
+        "start": 61,
+        "end": 64,
+        "summary": "Back in the human world, Jinwoo has his rank re-evaluated."
+      },
+      {
+        "name": "Hunters Guild Gate",
+        "start": 65,
+        "end": 75,
+        "summary": "Waiting on his S-Rank license, Jinwoo joins a Hunters Guild mining team in A-Rank dungeons."
+      },
+      {
+        "name": "Return to Demon Castle",
+        "start": 76,
+        "end": 89,
+        "summary": "Jinwoo climbs the Demon Castle for the last ingredient, guided by the demon noble Esil."
+      },
+      {
+        "name": "Jeju Island",
+        "start": 90,
+        "end": 107,
+        "summary": "The Jeju Island raid, and the ant that starts killing S-Ranks."
+      },
+      {
+        "name": "Recruitment",
+        "start": 108,
+        "end": 110,
+        "summary": "At a funeral, Jinwoo meets an American government upgrader, Norma Selner."
+      },
+      {
+        "name": "Ahjin Guild",
+        "start": 111,
+        "end": 122,
+        "summary": "Jinwoo founds the Ahjin Guild while something goes wrong at his sister's school."
+      },
+      {
+        "name": "Double Dungeon",
+        "start": 123,
+        "end": 131,
+        "summary": "Jinwoo returns to the Double Dungeon for the truth about his powers."
+      },
+      {
+        "name": "Japan Crisis",
+        "start": 132,
+        "end": 139,
+        "summary": "An S-Rank gate opens in Tokyo and Japan's strike squad isn't enough."
+      },
+      {
+        "name": "International Guild Conference",
+        "start": 140,
+        "end": 149,
+        "summary": "Jinwoo represents Korea in America as the Monarchs make their move."
+      },
+      {
+        "name": "Monarchs War",
+        "start": 150,
+        "end": 166,
+        "summary": "The Monarchs hunt the Rulers' vessels around the world."
+      },
+      {
+        "name": "Final Battle",
+        "start": 167,
+        "end": 177,
+        "summary": "Jinwoo prepares for Antares, the King of Dragons."
+      },
+      {
+        "name": "Epilogue",
+        "start": 178,
+        "end": 179
+      },
+      {
+        "name": "Academy",
+        "start": 180,
+        "end": 200,
+        "summary": "The side story: Jinwoo's life as a high school student in the new reality."
+      }
+    ]
+  },
+  {
+    "id": "solo-leveling-ragnarok",
+    "title": "Solo Leveling: Ragnarok",
+    "folder": "Solo Leveling - Ragnarok",
+    "status": "ongoing",
+    "latest": 77,
+    "source": "https://solo-leveling.fandom.com/wiki/Story_Arcs_(Ragnarok)",
+    "note": "Webtoon arcs, which differ from the novel's. The wiki marks Paju Field / Lee Minsung, Job Change Quest, Field Dungeon Suppression / Hwang Dongsoo, Glacier Dungeon and Woojin Guild as provisional. Season 1 is ch. 1–47, season 2 ch. 48–68, season 3 from ch. 69.",
+    "arcs": [
+      {
+        "name": "Hunter Awakening",
+        "start": 1,
+        "end": 6
+      },
+      {
+        "name": "D-Rank Dungeon",
+        "start": 7,
+        "end": 9
+      },
+      {
+        "name": "Gwanak Mount Field",
+        "start": 10,
+        "end": 15
+      },
+      {
+        "name": "Seoul Station Field",
+        "start": 16,
+        "end": 24
+      },
+      {
+        "name": "Pyramid",
+        "start": 25,
+        "end": 32
+      },
+      {
+        "name": "Paju Field / Lee Minsung",
+        "start": 33,
+        "end": 42
+      },
+      {
+        "name": "Job Change Quest",
+        "start": 43,
+        "end": 47
+      },
+      {
+        "name": "Jisan Prison Break",
+        "start": 48,
+        "end": 55
+      },
+      {
+        "name": "Field Dungeon Suppression / Hwang Dongsoo",
+        "start": 56,
+        "end": 60
+      },
+      {
+        "name": "Glacier Dungeon",
+        "start": 61,
+        "end": 76
+      },
+      {
+        "name": "Woojin Guild",
+        "start": 77,
+        "end": null
+      }
+    ]
   }
 ]
