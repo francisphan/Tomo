@@ -150,7 +150,8 @@ Once that works, schedule it daily — e.g. every evening at 9pm, logging to a f
 
 The script also reads its config (`MANGA_LIBRARY`, `TOMO_BIN`, `SERIES_FILE`,
 `LOG_FILE`) from the `.env` file in this folder, so if you set them there you can
-drop them from the cron line. It exits non-zero if any series failed, so cron
+drop them from the cron line. It exits non-zero if any series failed or a
+chapter couldn't be moved into the library, so cron
 mail / your monitoring will surface a bad run. Each run logs how many chapters
 each series gained and a summary line (`N checked, M skipped (not their day),
 F failed, T new chapters`), so the log doubles as an audit trail of what arrived

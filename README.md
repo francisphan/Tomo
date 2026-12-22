@@ -91,7 +91,7 @@ Run `tomo` with no arguments to see all flags and supported sites.
 |------|---------|-------------|
 | `-out` | `./manga` | Output directory; a `<Series Title>/` subfolder is created inside it |
 | `-chapters` | (all) | Range spec: `N`, `A-B`, `A-`, `-B`, comma-separated |
-| `-lang` | `en` | Translated language code (**MangaDex only**) |
+| `-lang` | `en` | Translated language code (**MangaDex only**; for anything but `en`, other sources are not tried when MangaDex fails) |
 | `-concurrency` | `8` | Parallel image downloads per chapter |
 | `-chapter-workers` | `2` | Chapters downloaded in parallel |
 | `-retries` | `3` | Retry attempts per failed image |

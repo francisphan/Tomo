@@ -92,11 +92,30 @@ valid_days() {
 
 count_cbz() { find "$STAGING_DIR" -name '*.cbz' 2>/dev/null | wc -l; }
 
+# Move chapter $1 to $2 in the library. The library is often on another disk,
+# where a plain mv is a copy that leaves a truncated file behind if it fails, so
+# copy under a hidden name first and only then rename. The name is this run's own,
+# so overlapping runs can't rename each other's copies.
+add_to_library() {
+  local dir tmp
+  dir="$(dirname "$2")"
+  tmp="$dir/.tomo-incoming.$$.part"
+  if mkdir -p "$dir" && cp -- "$1" "$tmp" && sync "$tmp" && mv -f -- "$tmp" "$2"; then
+    rm -f -- "$1"
+  else
+    rm -f -- "$tmp"
+    return 1
+  fi
+}
+
 # Check every chapter in the holding folder; move the ones that pass into the
-# library. Sets moved and held.
+# library. Sets moved and held, and adds chapters that couldn't be moved to
+# failures.
 release_checked() {
   local f series dest out
   moved=0 held=0
+  # Copies left by a run that was killed; a fresh one may belong to another run.
+  find "$MANGA_LIBRARY/" -name '.tomo-incoming.*.part' -mmin +1440 -delete 2>/dev/null || true
   while IFS= read -r -d '' f; do
     series="$(basename "$(dirname "$f")")"
     dest="$MANGA_LIBRARY/$series/$(basename "$f")"
@@ -106,8 +125,11 @@ release_checked() {
       continue
     fi
     if out="$("$TOMO_BIN" check -library "$MANGA_LIBRARY" "$f" 2>/dev/null)"; then
-      mkdir -p "$MANGA_LIBRARY/$series"
-      mv -n -- "$f" "$dest"
+      if ! add_to_library "$f" "$dest"; then
+        log "FAILED: $series/$(basename "$f"): couldn't move it into the library; will try again next run"
+        failures=$((failures + 1))
+        continue
+      fi
       moved=$((moved + 1))
     else
       log "HELD: $series/$(basename "$f"): ${out#held: "$f": }"

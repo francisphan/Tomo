@@ -162,6 +162,9 @@ func convertPage(f *zip.File) (string, []byte, error) {
 	if isColour(img) {
 		return f.Name, src, nil
 	}
+	if format == "webp" {
+		expandLuma(img)
+	}
 	gray := toTrueBlack(img)
 	var buf bytes.Buffer
 	name := f.Name
@@ -319,6 +322,23 @@ func abs(x int) int {
 		return -x
 	}
 	return x
+}
+
+// expandLuma stretches a lossy WebP's luma to the full range in place. WebP
+// stores it as 16 (black) to 235 (white) and Go's decoder hands it over as is,
+// while image.YCbCr is otherwise 0 to 255. Lossless WebP decodes to RGB and
+// needs nothing.
+func expandLuma(img image.Image) {
+	var luma []uint8
+	switch src := img.(type) {
+	case *image.YCbCr:
+		luma = src.Y
+	case *image.NYCbCrA:
+		luma = src.Y
+	}
+	for i, y := range luma {
+		luma[i] = uint8(clamp(((int(y)-16)*255+109)/219, 0, 255))
+	}
 }
 
 // toTrueBlack converts img to greyscale through trueBlackLUT. JPEG scans

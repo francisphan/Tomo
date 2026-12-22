@@ -50,7 +50,7 @@ func TestTitleMatches(t *testing.T) {
 	}
 }
 
-func TestExistingChapterNumbers(t *testing.T) {
+func TestExistingChapters(t *testing.T) {
 	// A library fed from more than one source holds the same chapter under
 	// different names: MangaDex adds a chapter-title suffix, Weeb Central
 	// doesn't, and the series prefix can differ too. All must count as the
@@ -69,33 +69,69 @@ func TestExistingChapterNumbers(t *testing.T) {
 		}
 	}
 
-	nums := existingChapterNumbers(dir)
+	found := existingChapters(dir)
 	for _, want := range []string{"0001", "0002", "0002.1", "0003", "0085"} {
-		if !nums[want] {
-			t.Errorf("chapter %s not detected in %v", want, nums)
+		if len(found[want]) != 1 {
+			t.Errorf("chapter %s not detected once in %v", want, found)
 		}
 	}
-	if nums["0008"] {
-		t.Errorf("numeric chapter title '8' misread as chapter 0008: %v", nums)
+	if len(found["0008"]) > 0 {
+		t.Errorf("numeric chapter title '8' misread as chapter 0008: %v", found)
 	}
-	if len(nums) != 5 {
-		t.Errorf("got %d chapters, want 5: %v", len(nums), nums)
+	if len(found) != 5 {
+		t.Errorf("got %d chapters, want 5: %v", len(found), found)
 	}
 }
 
 func TestMarkExisting(t *testing.T) {
-	jobs := []job{
-		{chapter: model.Chapter{Number: "1"}},    // exists as "0001"
-		{chapter: model.Chapter{Number: "2.1"}},  // exists as "0002.1"
-		{chapter: model.Chapter{Number: "2"}},    // new
-		{chapter: model.Chapter{Number: "10.5"}}, // new
-		{chapter: model.Chapter{Number: ""}},     // unnumbered: exact path only
+	cases := []struct {
+		name     string
+		files    []string // on disk, under an older series title
+		chapters []model.Chapter
+		want     []bool
+	}{
+		{
+			"by number, whatever the chapter title",
+			[]string{"0001 - Dream", "0002.1"},
+			[]model.Chapter{{Number: "1"}, {Number: "2.1", Title: "Extra"}, {Number: "2"}, {Number: "10.5"}},
+			[]bool{true, true, false, false},
+		},
+		{
+			"one file covers one of two chapters sharing a number",
+			[]string{"0005 - Dream"},
+			[]model.Chapter{{Number: "5"}, {Number: "5", Title: "S2"}},
+			[]bool{true, false},
+		},
+		{
+			"the exact name wins over the order",
+			[]string{"0005 - S2"},
+			[]model.Chapter{{Number: "5"}, {Number: "5", Title: "S2"}},
+			[]bool{false, true},
+		},
+		{
+			"two files cover both, including a numbered name",
+			[]string{"0005", "0005 (2)"},
+			[]model.Chapter{{Number: "5"}, {Number: "5"}},
+			[]bool{true, true},
+		},
+		{
+			"an unnumbered chapter isn't chapter 0",
+			[]string{"0000 - Side Story 3"},
+			[]model.Chapter{{Number: "0"}, {Title: "Side Story 3"}, {Title: "Side Story 4"}},
+			[]bool{false, true, false},
+		},
 	}
-	markExisting(jobs, map[string]bool{"0001": true, "0002.1": true, "0000": true})
-	want := []bool{true, true, false, false, false}
-	for i, j := range jobs {
-		if j.exists != want[i] {
-			t.Errorf("job %d (ch %s): exists = %v, want %v", i, j.chapter.Number, j.exists, want[i])
+	for _, c := range cases {
+		dir := t.TempDir()
+		for _, f := range c.files {
+			touch(t, filepath.Join(dir, "Old Title - Chapter "+f+".cbz"))
+		}
+		jobs := resolveJobs("/out/Series", "Series", c.chapters)
+		markExisting(jobs, existingChapters(dir))
+		for i, j := range jobs {
+			if j.exists != c.want[i] {
+				t.Errorf("%s: job %d (%s): exists = %v, want %v", c.name, i, filepath.Base(j.path), j.exists, c.want[i])
+			}
 		}
 	}
 }
