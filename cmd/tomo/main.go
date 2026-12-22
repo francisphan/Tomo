@@ -471,7 +471,7 @@ func downloadFrom(ctx context.Context, src source.Source, manga *model.Manga, cf
 		return 0, 0, false, fmt.Errorf("no chapters selected")
 	}
 
-	seriesDir := filepath.Join(cfg.out, naming.Sanitize(title))
+	seriesDir := seriesDirs(cfg, title)[0]
 	if err := os.MkdirAll(seriesDir, 0o755); err != nil {
 		return 0, 0, false, err
 	}
@@ -487,11 +487,22 @@ func downloadFrom(ctx context.Context, src source.Source, manga *model.Manga, cf
 
 // seriesDirs returns the folders that may already hold chapters of a series.
 func seriesDirs(cfg config, title string) []string {
-	dirs := []string{filepath.Join(cfg.out, naming.Sanitize(title))}
+	dirs := []string{seriesFolder(cfg.out, title)}
 	if cfg.library != "" {
-		dirs = append(dirs, filepath.Join(cfg.library, naming.Sanitize(title)))
+		dirs = append(dirs, seriesFolder(cfg.library, title))
 	}
 	return dirs
+}
+
+// seriesFolder returns a series' folder in parent. A very long title is cut to
+// fit, unless a folder with the uncut name is already there (macOS and Windows
+// allow longer names than Linux).
+func seriesFolder(parent, title string) string {
+	dir := filepath.Join(parent, naming.Sanitize(title))
+	if _, err := os.Stat(dir); err == nil {
+		return dir
+	}
+	return filepath.Join(parent, naming.Folder(title))
 }
 
 // seriesTitle picks the title to file a series under after a fallback. Sources
@@ -588,6 +599,22 @@ func chapterLabel(name string) (num, label string, ok bool) {
 	return naming.PadNumber(name[m[2]:m[3]], 4), strings.ToLower(name[m[0]:]), true
 }
 
+// cutName matches a name that older versions may have cut inside " - Chapter
+// NNNN": it fills their 150 characters (149 if a space was trimmed off).
+var cutName = regexp.MustCompile(`^.{149,150}?(?: \([0-9]+\))?\.cbz$`)
+
+// fileLabel is chapterLabel for a CBZ on disk. When the chapter number may have
+// been cut off its name, it goes by ComicInfo.xml instead.
+func fileLabel(dir, name string) (num, label string, ok bool) {
+	num, label, ok = chapterLabel(name)
+	if cutName.MatchString(name) && !strings.HasPrefix(label, " - chapter "+num+" - ") {
+		if info, err := cbz.ReadComicInfo(filepath.Join(dir, name)); err == nil {
+			return chapterLabel(naming.ChapterFile(info.Series, info.Number, info.Title))
+		}
+	}
+	return num, label, ok
+}
+
 // existingChapters scans dirs and returns the labels of the CBZs found, grouped
 // by padded chapter number. Earlier runs may have used another source with a
 // different series title or chapter-title suffix in the file names — matching
@@ -604,7 +631,7 @@ func existingChapters(dirs ...string) map[string]map[string]bool {
 			if e.IsDir() {
 				continue
 			}
-			if num, label, ok := chapterLabel(e.Name()); ok {
+			if num, label, ok := fileLabel(dir, e.Name()); ok {
 				if found[num] == nil {
 					found[num] = map[string]bool{}
 				}
@@ -742,6 +769,15 @@ func chapterRetryBackoff(attempt int) time.Duration {
 	return time.Duration(attempt)*800*time.Millisecond + time.Duration(rand.Intn(400))*time.Millisecond
 }
 
+// tempPath reserves a unique hidden file in dir.
+func tempPath(dir string) (string, error) {
+	f, err := os.CreateTemp(dir, ".tomo-*.part")
+	if err != nil {
+		return "", err
+	}
+	return f.Name(), f.Close()
+}
+
 func doChapter(ctx context.Context, src source.Source, manga *model.Manga, j job, cfg config) result {
 	ch := j.chapter
 	if ctx.Err() != nil {
@@ -752,11 +788,14 @@ func doChapter(ctx context.Context, src source.Source, manga *model.Manga, j job
 		if j.exists {
 			return result{chapter: ch, skipped: true}
 		}
-		if _, err := os.Stat(j.path); err == nil {
-			return result{chapter: ch, skipped: true}
+		for _, dir := range seriesDirs(cfg, j.series) {
+			if _, err := os.Stat(filepath.Join(dir, filepath.Base(j.path))); err == nil {
+				return result{chapter: ch, skipped: true}
+			}
 		}
 	}
 
+	final := j.path
 	var lastErr error
 	for attempt := 0; attempt < chapterAttempts; attempt++ {
 		if ctx.Err() != nil {
@@ -792,9 +831,17 @@ func doChapter(ctx context.Context, src source.Source, manga *model.Manga, j job
 			lastErr = err
 			continue
 		}
+		// Written and converted under a temporary name, so that a failure leaves
+		// any earlier copy of the chapter alone.
+		if j.path, err = tempPath(filepath.Dir(final)); err != nil {
+			res.Cleanup()
+			lastErr = err
+			continue
+		}
 		info := &cbz.ComicInfo{Series: j.series, Number: ch.Number, Title: ch.Title}
 		if err := cbz.Write(j.path, res.Pages, cfg.padStart, info); err != nil {
 			res.Cleanup()
+			os.Remove(j.path)
 			lastErr = fmt.Errorf("write cbz: %w", err)
 			continue
 		}
@@ -805,6 +852,11 @@ func doChapter(ctx context.Context, src source.Source, manga *model.Manga, j job
 				lastErr = fmt.Errorf("true black: %w", err)
 				continue
 			}
+		}
+		if err := os.Rename(j.path, final); err != nil {
+			os.Remove(j.path)
+			lastErr = fmt.Errorf("write cbz: %w", err)
+			continue
 		}
 		return result{chapter: ch}
 	}

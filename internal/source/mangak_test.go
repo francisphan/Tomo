@@ -2,6 +2,7 @@ package source
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -72,6 +73,20 @@ func TestMKParseChapters(t *testing.T) {
 	}
 	if chs[2].Number != "" || chs[2].Title != "Special. : Nobuyuki Kai's Nightmare" {
 		t.Errorf("special should have empty number and keep its name as title: %+v", chs[2])
+	}
+}
+
+func TestMKScrapeChaptersNumbers(t *testing.T) {
+	page := `<a href="/haikyuu/chapter-402"><a href="/haikyuu/chapter-402-7">
+		<a href="/haikyuu/chapter-1-endings-and-beginnings">
+		<a href="/haikyuu/chapter-10.5"><a href="/haikyuu/chapter-extra">`
+	var got []string
+	for _, ch := range mkScrapeChapters(page, "haikyuu") {
+		got = append(got, ch.Number)
+	}
+	want := []string{"402", "402.7", "1", "10.5", ""}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("got %q want %q", got, want)
 	}
 }
 
