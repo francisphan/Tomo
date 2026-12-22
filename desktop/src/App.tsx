@@ -40,6 +40,8 @@ export default function App() {
   const [chapters, setChapters] = useState('');
   const [out, setOut] = useState('');
   const [dl, setDl] = useState<DownloadState>(emptyDownload);
+  // One at a time: progress events don't say which download they belong to.
+  const busy = phase === 'searching' || phase === 'downloading';
 
   useEffect(() => {
     defaultOutputDir().then(setOut).catch(() => {});
@@ -60,6 +62,10 @@ export default function App() {
         case 'series':
           next.seriesTitle = e.title ?? '';
           next.total = e.selected ?? 0;
+          break;
+        case 'fallback':
+          // The next source starts over, so its counts do too.
+          next.done = next.skipped = next.failed = 0;
           break;
         case 'chapter':
           if (e.status === 'ok') next.done += 1;
@@ -83,7 +89,7 @@ export default function App() {
   }
 
   async function runSearch() {
-    if (!query.trim()) return;
+    if (busy || !query.trim()) return;
     setPhase('searching');
     setError('');
     setSources([]);
@@ -142,7 +148,7 @@ export default function App() {
           onKeyDown={(e) => e.key === 'Enter' && runSearch()}
           autoFocus
         />
-        <button onClick={runSearch} disabled={phase === 'searching'}>
+        <button onClick={runSearch} disabled={busy}>
           {phase === 'searching' ? 'Searching…' : 'Search'}
         </button>
       </section>
@@ -165,6 +171,7 @@ export default function App() {
                     key={hit.url}
                     className={`hit ${picked?.url === hit.url ? 'selected' : ''}`}
                     onClick={() => pick(hit)}
+                    disabled={busy}
                   >
                     <span className="hit-title">{hit.title}</span>
                     {hit.info && <span className="hit-info">{hit.info}</span>}
@@ -200,7 +207,7 @@ export default function App() {
           <button
             className="primary"
             onClick={runDownload}
-            disabled={phase === 'downloading'}
+            disabled={busy}
           >
             {phase === 'downloading' ? 'Downloading…' : 'Download'}
           </button>

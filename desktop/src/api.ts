@@ -23,7 +23,7 @@ export interface SearchResponse {
 
 /** A progress event emitted while a download runs (mirrors the CLI's NDJSON). */
 export interface ProgressEvent {
-  event: 'fetching' | 'series' | 'saving' | 'chapters' | 'chapter' | 'done';
+  event: 'fetching' | 'series' | 'saving' | 'chapters' | 'chapter' | 'fallback' | 'done';
   source?: string;
   title?: string;
   found?: number;
