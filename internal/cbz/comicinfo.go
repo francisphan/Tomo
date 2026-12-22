@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/xml"
+	"fmt"
 	"regexp"
 	"time"
 )
@@ -11,6 +12,26 @@ import (
 // Field is one ComicInfo.xml element to set. An empty Value removes it.
 type Field struct {
 	Name, Value string
+}
+
+// ReadComicInfo returns what a chapter's ComicInfo.xml says about it.
+func ReadComicInfo(path string) (*ComicInfo, error) {
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return nil, err
+	}
+	defer zr.Close()
+	for _, f := range zr.File {
+		if f.Name == "ComicInfo.xml" {
+			data, err := readEntry(f)
+			if err != nil {
+				return nil, err
+			}
+			info := &ComicInfo{}
+			return info, xml.Unmarshal(data, info)
+		}
+	}
+	return nil, fmt.Errorf("no ComicInfo.xml in %s", path)
 }
 
 // SetComicInfo sets fields in a chapter's ComicInfo.xml (creating the file if

@@ -11,7 +11,13 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
+
+// maxBytes caps a folder name, or a chapter's name before ".cbz": Linux allows
+// 255 bytes, and a chapter needs a few more for the " (2)" of a second file
+// with the same name.
+const maxBytes = 245
 
 // illegal characters for FAT/exFAT (iPad import via Files), plus a few extras.
 var illegal = strings.NewReplacer(
@@ -48,6 +54,21 @@ func Sanitize(s string) string {
 	return s
 }
 
+// Folder returns the folder name for a series: Sanitize, cut to what a file
+// system accepts.
+func Folder(title string) string { return cut(Sanitize(title), maxBytes) }
+
+// cut shortens s to at most n bytes on a rune boundary.
+func cut(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return strings.TrimRight(s[:n], " .")
+}
+
 // PadNumber zero-pads the integer part of a chapter number to width digits,
 // preserving any decimal part: "10.5" -> "0010.5", "7" -> "0007".
 func PadNumber(number string, width int) string {
@@ -67,13 +88,28 @@ func PadNumber(number string, width int) string {
 
 // ChapterFile returns the CBZ file name for a chapter. The format
 // "<Series> - Chapter <padded><.title>.cbz" is parsed reliably by Tachimanga's
-// chapter recogniser, which strips the series title and reads the number.
+// chapter recogniser, which strips the series title and reads the number. In a
+// name that is too long the titles are cut, never the number.
 func ChapterFile(seriesTitle, number, chapterTitle string) string {
-	name := fmt.Sprintf("%s - Chapter %s", Sanitize(seriesTitle), PadNumber(number, 4))
+	series := Sanitize(seriesTitle)
+	num := fmt.Sprintf(" - Chapter %s", PadNumber(number, 4))
+	if r, room := []rune(series), 150-utf8.RuneCountInString(num); len(r) > room { // Sanitize keeps 150
+		series = strings.TrimSpace(string(r[:room]))
+	}
+	name := series + num
 	if t := strings.TrimSpace(chapterTitle); t != "" {
 		name += " - " + Sanitize(t)
 	}
-	return Sanitize(name) + ".cbz"
+	name = Sanitize(name)
+	if over := len(name) - maxBytes; over > 0 {
+		// The series title goes first: the folder repeats it.
+		keep := len(series) - over
+		if keep < 60 {
+			keep = 60
+		}
+		name = cut(cut(series, keep)+name[len(series):], maxBytes)
+	}
+	return name + ".cbz"
 }
 
 // PageName is the in-archive name for the i-th page (1-based), zero-padded so

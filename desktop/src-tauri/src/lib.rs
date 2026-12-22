@@ -3,8 +3,25 @@
 // frontend — search returns the parsed result, download streams NDJSON progress
 // events as `tomo://progress`.
 use serde_json::Value;
-use tauri::{async_runtime::Receiver, AppHandle, Emitter, Manager};
-use tauri_plugin_shell::{process::CommandEvent, ShellExt};
+use std::{collections::HashMap, sync::Mutex};
+use tauri::{async_runtime::Receiver, AppHandle, Emitter, Manager, RunEvent};
+use tauri_plugin_shell::{
+    process::{CommandChild, CommandEvent},
+    ShellExt,
+};
+
+/// Downloads in progress, by process ID. The shell plugin only stops processes
+/// started from JavaScript when the app closes, so these are ours to stop.
+#[derive(Default)]
+struct Downloads(Mutex<HashMap<u32, CommandChild>>);
+
+impl Downloads {
+    fn stop_all(&self) {
+        for (_, child) in self.0.lock().unwrap().drain() {
+            let _ = child.kill();
+        }
+    }
+}
 
 /// Search every searchable source (or just `source`) and return the parsed JSON.
 #[tauri::command]
@@ -59,7 +76,7 @@ async fn download(
     }
     args.push(url);
 
-    let (rx, _child) = app
+    let (rx, child) = app
         .shell()
         .sidecar("tomo")
         .map_err(|e| e.to_string())?
@@ -67,10 +84,20 @@ async fn download(
         .spawn()
         .map_err(|e| e.to_string())?;
 
-    relay(rx, |v| {
+    let pid = child.pid();
+    let downloads = app.state::<Downloads>();
+    downloads.0.lock().unwrap().insert(pid, child);
+
+    let res = relay(rx, |v| {
         let _ = app.emit("tomo://progress", v);
     })
-    .await
+    .await;
+    // relay can give up while the sidecar still runs; if it has exited, this
+    // does nothing.
+    if let Some(child) = downloads.0.lock().unwrap().remove(&pid) {
+        let _ = child.kill();
+    }
+    res
 }
 
 /// Pass each NDJSON line of a running download to `emit` until the sidecar
@@ -124,9 +151,15 @@ fn default_output_dir(app: AppHandle) -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .manage(Downloads::default())
         .invoke_handler(tauri::generate_handler![search, download, default_output_dir])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<Downloads>().stop_all();
+            }
+        });
 }
 
 #[cfg(test)]

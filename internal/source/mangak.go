@@ -54,6 +54,9 @@ func (m *MangaK) Matches(u string) bool { return strings.Contains(u, "mangak.io"
 var (
 	// A chapter slug is "chapter-N" (optionally a sub-part like "chapter-6-2").
 	mkChapNum = regexp.MustCompile(`chapter-([\d.]+)`)
+	// A slug that is nothing but two numbers is a decimal chapter: "chapter-402-7"
+	// is 402.7, while "chapter-1-endings-and-beginnings" is 1 with a title.
+	mkDecimalSlug = regexp.MustCompile(`^chapter-(\d+)-(\d+)$`)
 	// The chapter number is parsed from the human name ("Chapter 402.7"), which
 	// keeps the decimal that the dash-joined slug ("chapter-402-7") loses.
 	mkChapterName = regexp.MustCompile(`(?i)chapter\s*([0-9]+(?:\.[0-9]+)?)`)
@@ -188,6 +191,9 @@ func mkScrapeChapters(page, slug string) []model.Chapter {
 		num := ""
 		if nm := mkChapNum.FindStringSubmatch(chSlug); len(nm) == 2 {
 			num = nm[1]
+		}
+		if nm := mkDecimalSlug.FindStringSubmatch(chSlug); len(nm) == 3 {
+			num = nm[1] + "." + nm[2]
 		}
 		out = append(out, model.Chapter{
 			Number: num,

@@ -68,6 +68,33 @@ func TestChapterFile(t *testing.T) {
 	}
 }
 
+func TestChapterFileLongNames(t *testing.T) {
+	latin, cjk := strings.Repeat("x", 143), strings.Repeat("あ", 90)
+	spaced := strings.Repeat("あ ", 75) // a cut can land on a space
+	for _, title := range []string{latin, cjk, spaced, "あ" + spaced} {
+		for _, chapterTitle := range []string{"", "Extra", strings.Repeat("い", 120)} {
+			got := ChapterFile(title, "10.5", chapterTitle)
+			if !strings.Contains(got, " - Chapter 0010.5") {
+				t.Errorf("chapter number lost: %q", got)
+			}
+			// Leaves room for the " (2)" that tells colliding names apart.
+			if n := len(got) + len(" (10)"); n > 255 {
+				t.Errorf("name is too long (%d bytes): %q", n, got)
+			}
+			if !utf8.ValidString(got) {
+				t.Errorf("invalid UTF-8: %q", got)
+			}
+		}
+	}
+
+	// A name that was only cut in the chapter title stays as it was.
+	got := ChapterFile("Series", "1", strings.Repeat("y", 150))
+	want := "Series - Chapter 0001 - " + strings.Repeat("y", 126) + ".cbz"
+	if got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+}
+
 func TestPageName(t *testing.T) {
 	if got := PageName(1, ".jpg"); got != "0001.jpg" {
 		t.Errorf("got %q", got)
