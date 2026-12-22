@@ -304,6 +304,37 @@ func TestIsColour(t *testing.T) {
 	}
 }
 
+// Lossy WebP decodes to limited-range luma (white is 235, not 255), with and
+// without an alpha channel.
+func TestTrueBlackKeepsLossyWebPPaperWhite(t *testing.T) {
+	for _, file := range []string{"scan-lossy.webp", "scan-lossy-alpha.webp"} {
+		scan, err := os.ReadFile("testdata/" + file) // ink at 32, white paper, screentone at 180
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "c.cbz")
+		writeZip(t, path, map[string][]byte{"0001.webp": scan}, []string{"0001.webp"})
+		if ok, err := TrueBlack(path); err != nil || !ok {
+			t.Fatalf("%s: TrueBlack = %v, %v", file, ok, err)
+		}
+		_, data := readZip(t, path)
+		img, err := jpeg.Decode(bytes.NewReader(data["0001.jpg"]))
+		if err != nil {
+			t.Fatalf("%s: page is not a JPEG: %v", file, err)
+		}
+		g := img.(*image.Gray)
+		if ink := g.GrayAt(8, 16).Y; ink > 3 {
+			t.Errorf("%s: ink became %d, want true black", file, ink)
+		}
+		if paper := g.GrayAt(40, 16).Y; paper < 250 {
+			t.Errorf("%s: white paper became %d, want it left white", file, paper)
+		}
+		if tone := g.GrayAt(56, 16).Y; tone < 176 || tone > 184 {
+			t.Errorf("%s: screentone at 180 became %d, want it left as it was", file, tone)
+		}
+	}
+}
+
 func TestTrueBlackSavesWebPAsJPEG(t *testing.T) {
 	scan, err := os.ReadFile("testdata/scan.webp") // ink at level 32, white paper
 	if err != nil {

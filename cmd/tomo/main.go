@@ -373,6 +373,11 @@ func run(cfg config, seriesURL string) error {
 	// Pass the language preference to MangaDex.
 	if md, ok := src.(*source.MangaDex); ok {
 		md.Lang = cfg.lang
+		// The other sources only carry English, so falling back would quietly
+		// hand over the wrong language.
+		if cfg.lang != "" && cfg.lang != "en" {
+			cfg.noFallback = true
+		}
 	}
 
 	rep.fetching(src.Name())
@@ -394,6 +399,7 @@ func run(cfg config, seriesURL string) error {
 	}
 	if len(manga.Chapters) == 0 && !cfg.noFallback {
 		if fbSrc, fbManga := tryFallback(ctx, src, manga, rep, map[string]bool{src.Name(): true}); fbSrc != nil {
+			cfg.name = fallbackName(cfg, manga.Title, fbManga.Title)
 			src, manga = fbSrc, fbManga
 		}
 	}
@@ -428,6 +434,7 @@ func run(cfg config, seriesURL string) error {
 		}
 		if failed > 0 && done == 0 && !cfg.noFallback {
 			if fbSrc, fbManga := tryFallback(ctx, src, manga, rep, tried); fbSrc != nil {
+				cfg.name = fallbackName(cfg, manga.Title, fbManga.Title)
 				src, manga = fbSrc, fbManga
 				continue
 			}
@@ -450,6 +457,11 @@ func downloadFrom(ctx context.Context, src source.Source, manga *model.Manga, cf
 	title := cfg.name
 	if title == "" {
 		title = manga.Title
+		// Without a title every series would land in the same "Untitled" folder,
+		// away from the chapters already downloaded.
+		if naming.Sanitize(title) == "Untitled" {
+			return 0, 0, false, fmt.Errorf("%s gave no usable series title; try again later, or set one with -name", src.Name())
+		}
 	}
 	rep.series(title, len(manga.Chapters), len(chapters))
 	if len(chapters) == 0 {
@@ -464,19 +476,34 @@ func downloadFrom(ctx context.Context, src source.Source, manga *model.Manga, cf
 
 	jobs := resolveJobs(seriesDir, title, chapters)
 	if !cfg.overwrite {
-		existing := existingChapterNumbers(seriesDir)
-		if existing == nil {
-			existing = map[string]bool{}
-		}
-		if cfg.library != "" {
-			for n := range existingChapterNumbers(filepath.Join(cfg.library, naming.Sanitize(title))) {
-				existing[n] = true
-			}
-		}
-		markExisting(jobs, existing)
+		markExisting(jobs, existingChapters(seriesDirs(cfg, title)...))
 	}
 	done, failed, interrupted = downloadAll(ctx, src, manga, jobs, cfg, rep)
 	return done, failed, interrupted, nil
+}
+
+// seriesDirs returns the folders that may already hold chapters of a series.
+func seriesDirs(cfg config, title string) []string {
+	dirs := []string{filepath.Join(cfg.out, naming.Sanitize(title))}
+	if cfg.library != "" {
+		dirs = append(dirs, filepath.Join(cfg.library, naming.Sanitize(title)))
+	}
+	return dirs
+}
+
+// fallbackName picks the series name to use after a fallback. The two sources
+// may write the title with different casing, which on Linux would start a second
+// folder, so the original title is kept unless only the fallback's title already
+// has chapters. An explicit -name always wins.
+func fallbackName(cfg config, origTitle, fallbackTitle string) string {
+	if cfg.name != "" {
+		return cfg.name
+	}
+	if len(existingChapters(seriesDirs(cfg, origTitle)...)) == 0 &&
+		len(existingChapters(seriesDirs(cfg, fallbackTitle)...)) > 0 {
+		return fallbackTitle
+	}
+	return origTitle
 }
 
 // tryFallback looks for the same series on another searchable source when the
@@ -546,41 +573,68 @@ type job struct {
 
 // cbzChapterNum extracts the chapter number from any CBZ following the
 // "<Series> - Chapter <number>[ - <title>].cbz" layout, whatever the series
-// prefix or title suffix.
-var cbzChapterNum = regexp.MustCompile(`(?i) - chapter ([0-9]+(?:\.[0-9]+)?)(?: - .*)?\.cbz$`)
+// prefix or title suffix (including the " (2)" that resolveJobs may add).
+var cbzChapterNum = regexp.MustCompile(`(?i) - chapter ([0-9]+(?:\.[0-9]+)?)(?: \([0-9]+\)| - .*)?\.cbz$`)
 
-// existingChapterNumbers scans seriesDir and returns the padded chapter
-// numbers that already have a CBZ. Earlier runs may have used another source
-// with a different series title or chapter-title suffix in the file names —
-// matching on the chapter number keeps a refresh from re-downloading those
-// chapters as duplicates.
-func existingChapterNumbers(seriesDir string) map[string]bool {
-	entries, err := os.ReadDir(seriesDir)
-	if err != nil {
-		return nil
+// chapterLabel splits a CBZ file name into its padded chapter number and its
+// label: the lower-cased name without the series prefix.
+func chapterLabel(name string) (num, label string, ok bool) {
+	m := cbzChapterNum.FindStringSubmatchIndex(name)
+	if m == nil {
+		return "", "", false
 	}
-	nums := make(map[string]bool, len(entries))
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		if m := cbzChapterNum.FindStringSubmatch(e.Name()); m != nil {
-			nums[naming.PadNumber(m[1], 4)] = true
-		}
-	}
-	return nums
+	return naming.PadNumber(name[m[2]:m[3]], 4), strings.ToLower(name[m[0]:]), true
 }
 
-// markExisting flags jobs whose chapter number already has a CBZ on disk.
-// Unnumbered chapters (one-shots, specials) all pad to "0000", so they're left
-// to the exact-path check instead of shadowing each other.
-func markExisting(jobs []job, existing map[string]bool) {
-	for i := range jobs {
-		if jobs[i].chapter.Number == "" {
+// existingChapters scans dirs and returns the labels of the CBZs found, grouped
+// by padded chapter number. Earlier runs may have used another source with a
+// different series title or chapter-title suffix in the file names — matching
+// on the chapter number keeps a refresh from re-downloading those chapters as
+// duplicates.
+func existingChapters(dirs ...string) map[string]map[string]bool {
+	found := map[string]map[string]bool{}
+	for _, dir := range dirs {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
 			continue
 		}
-		if existing[naming.PadNumber(jobs[i].chapter.Number, 4)] {
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			if num, label, ok := chapterLabel(e.Name()); ok {
+				if found[num] == nil {
+					found[num] = map[string]bool{}
+				}
+				found[num][label] = true
+			}
+		}
+	}
+	return found
+}
+
+// markExisting flags jobs that already have a CBZ on disk. Each file accounts
+// for one chapter only, so when two chapters share a number and one is missing,
+// it is still fetched. Files whose label matches a job exactly are used up
+// first; the rest match by chapter number alone. Unnumbered chapters (one-shots,
+// specials) all pad to "0000", so they only match by label.
+func markExisting(jobs []job, existing map[string]map[string]bool) {
+	for i := range jobs {
+		num, label, _ := chapterLabel(filepath.Base(jobs[i].path))
+		if existing[num][label] {
 			jobs[i].exists = true
+			delete(existing[num], label)
+		}
+	}
+	for i := range jobs {
+		if jobs[i].exists || jobs[i].chapter.Number == "" {
+			continue
+		}
+		left := existing[naming.PadNumber(jobs[i].chapter.Number, 4)]
+		for label := range left {
+			jobs[i].exists = true
+			delete(left, label)
+			break
 		}
 	}
 }

@@ -1,0 +1,174 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"tomo/internal/httpx"
+)
+
+// stubSites answers every request run() makes from routes, matched by
+// "host/path" (or "host/path?query") prefix, longest first. Anything else is a 404.
+func stubSites(t *testing.T, routes map[string]string) {
+	t.Helper()
+	transport, interval := httpx.Client.Transport, httpx.MinInterval
+	t.Cleanup(func() { httpx.Client.Transport, httpx.MinInterval = transport, interval })
+	httpx.MinInterval = 0
+	httpx.Client.Transport = roundTripper(func(r *http.Request) *http.Response {
+		body, best, status := "", "", http.StatusNotFound
+		for prefix, b := range routes {
+			if strings.HasPrefix(r.URL.Host+r.URL.RequestURI(), prefix) && len(prefix) > len(best) {
+				body, best, status = b, prefix, http.StatusOK
+			}
+		}
+		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}
+	})
+}
+
+type roundTripper func(*http.Request) *http.Response
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }
+
+func pagePNG(t *testing.T) string {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewGray(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	return buf.String()
+}
+
+// weebRoutes serves one Weeb Central series with the given chapter labels.
+func weebRoutes(t *testing.T, title string, labels ...string) map[string]string {
+	routes := map[string]string{
+		"weebcentral.com/search/data": fmt.Sprintf(`<a href="/series/S1/x"><img alt="%s cover"></a>`, title),
+		"weebcentral.com/series/S1/x": "<h1>" + title + "</h1>",
+		"img.example.com/":            pagePNG(t),
+	}
+	list := ""
+	for i, l := range labels {
+		list += fmt.Sprintf(`<a href="/chapters/C%d"><span>%s</span></a>`, i, l)
+		routes[fmt.Sprintf("weebcentral.com/chapters/C%d/images", i)] = `<img src="https://img.example.com/1.png">`
+	}
+	routes["weebcentral.com/series/S1/full-chapter-list"] = list
+	return routes
+}
+
+const (
+	weebURL = "https://weebcentral.com/series/S1/x"
+	mdID    = "00000000-0000-0000-0000-000000000001"
+	mdURL   = "https://mangadex.org/title/" + mdID
+)
+
+func addMangaDex(routes map[string]string, title string, numbers ...string) {
+	var data []string
+	for _, n := range numbers {
+		data = append(data, fmt.Sprintf(`{"id":"md-%s","attributes":{"chapter":"%s","pages":1}}`, n, n))
+	}
+	routes["api.mangadex.org/manga/"+mdID] = fmt.Sprintf(`{"data":{"attributes":{"title":{"en":"%s"}}}}`, title)
+	routes["api.mangadex.org/manga/"+mdID+"/feed"] = fmt.Sprintf(`{"data":[%s],"total":%d}`, strings.Join(data, ","), len(data))
+}
+
+func touch(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func wantFiles(t *testing.T, dir string, want ...string) {
+	t.Helper()
+	paths, _ := filepath.Glob(filepath.Join(dir, "*", "*.cbz"))
+	var got []string
+	for _, p := range paths {
+		rel, _ := filepath.Rel(dir, p)
+		got = append(got, filepath.ToSlash(rel))
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("downloaded:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+}
+
+func TestRunRefusesSeriesWithoutTitle(t *testing.T) {
+	routes := weebRoutes(t, "Blue Lock", "Chapter 1")
+	delete(routes, "weebcentral.com/series/S1/x") // the series page fails, the chapter list works
+	stubSites(t, routes)
+
+	out := t.TempDir()
+	if err := run(config{out: out}, weebURL); err == nil {
+		t.Error("want an error when the title can't be read")
+	}
+	wantFiles(t, out)
+
+	// With -name the title isn't needed.
+	if err := run(config{out: out, name: "Blue Lock"}, weebURL); err != nil {
+		t.Fatal(err)
+	}
+	wantFiles(t, out, "Blue Lock/Blue Lock - Chapter 0001.cbz")
+}
+
+func TestRunFallbackKeepsSeriesFolder(t *testing.T) {
+	const orig, other = "SPY x FAMILY", "Spy x Family"
+	cases := []struct {
+		name     string
+		mangadex []string // chapters MangaDex lists; none of them download
+		have     string   // folder already in the library, holding chapter 1
+		want     string
+	}{
+		{"new chapter fails, library named after MangaDex", []string{"1", "2"}, orig, orig},
+		{"nothing listed, library named after MangaDex", nil, orig, orig},
+		{"nothing listed, library named after the fallback", nil, other, other},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			routes := weebRoutes(t, other, "Mission 1", "Mission 2")
+			addMangaDex(routes, orig, c.mangadex...)
+			stubSites(t, routes)
+
+			out, library := t.TempDir(), t.TempDir()
+			touch(t, filepath.Join(library, c.have, c.have+" - Chapter 0001.cbz"))
+			if err := run(config{out: out, library: library, lang: "en"}, mdURL); err != nil {
+				t.Fatal(err)
+			}
+			wantFiles(t, out, c.want+"/"+c.want+" - Chapter 0002 - Mission 2.cbz")
+		})
+	}
+}
+
+func TestRunDoesNotFallBackForOtherLanguages(t *testing.T) {
+	routes := weebRoutes(t, "Spy x Family", "Mission 1")
+	addMangaDex(routes, "Spy x Family") // no chapters in Spanish
+	stubSites(t, routes)
+
+	out := t.TempDir()
+	if err := run(config{out: out, lang: "es"}, mdURL); err == nil {
+		t.Error("want an error when there is nothing in the requested language")
+	}
+	wantFiles(t, out)
+}
+
+func TestRunFetchesMissingChapterThatSharesANumber(t *testing.T) {
+	stubSites(t, weebRoutes(t, "Series", "Chapter 5", "S2 Chapter 5"))
+	first, second := "Series - Chapter 0005 - S2 Chapter 5.cbz", "Series - Chapter 0005.cbz"
+
+	for have, missing := range map[string]string{first: second, second: first} {
+		out, library := t.TempDir(), t.TempDir()
+		touch(t, filepath.Join(library, "Series", have))
+		cfg := config{out: out, library: library}
+		if err := run(cfg, weebURL); err != nil {
+			t.Fatal(err)
+		}
+		wantFiles(t, out, "Series/"+missing)
+	}
+}

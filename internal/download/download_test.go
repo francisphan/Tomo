@@ -1,6 +1,7 @@
 package download
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -12,7 +13,7 @@ import (
 func TestPagesStreamsToDiskInOrder(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/jpeg")
-		fmt.Fprintf(w, "data-for-%s", r.URL.Path)
+		fmt.Fprintf(w, "\xff\xd8\xffdata-for-%s", r.URL.Path)
 	}))
 	defer srv.Close()
 
@@ -56,7 +57,7 @@ func TestPagesFailFastCleansUp(t *testing.T) {
 			http.Error(w, "nope", http.StatusNotFound)
 			return
 		}
-		w.Write([]byte("ok"))
+		w.Write([]byte("\xff\xd8\xffok"))
 	}))
 	defer srv.Close()
 
@@ -67,5 +68,50 @@ func TestPagesFailFastCleansUp(t *testing.T) {
 	}
 	if res != nil {
 		t.Errorf("expected nil result on failure, got %+v", res)
+	}
+}
+
+func TestPagesRejectsTextServedAsImage(t *testing.T) {
+	bodies := map[string]string{
+		"/challenge.jpg": "<!DOCTYPE html><html><title>Just a moment</title></html>",
+		"/error.jpg":     `{"error":"image not found"}`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg") // the header can't be trusted
+		fmt.Fprint(w, bodies[r.URL.Path])
+	}))
+	defer srv.Close()
+
+	for path := range bodies {
+		res, err := Pages(context.Background(), []string{srv.URL + path}, Options{})
+		if err == nil {
+			res.Cleanup()
+			t.Errorf("%s: a text body was accepted as a page", path)
+		}
+	}
+}
+
+func TestPagesRetriesAfterTextBody(t *testing.T) {
+	// An image under a wrong Content-Type is still an image.
+	page := append([]byte("\x00\x00\x00\x1cftypavif"), make([]byte, 6000)...)
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if calls++; calls == 1 {
+			fmt.Fprint(w, "<html>busy</html>")
+			return
+		}
+		w.Write(page)
+	}))
+	defer srv.Close()
+
+	res, err := Pages(context.Background(), []string{srv.URL + "/a.avif"}, Options{Retries: 1})
+	if err != nil {
+		t.Fatalf("Pages: %v", err)
+	}
+	defer res.Cleanup()
+	got, err := os.ReadFile(res.Pages[0].Path)
+	if err != nil || !bytes.Equal(got, page) {
+		t.Errorf("saved %d bytes (%v), want the %d served", len(got), err, len(page))
 	}
 }

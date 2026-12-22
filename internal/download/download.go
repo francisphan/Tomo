@@ -7,6 +7,7 @@
 package download
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -159,6 +160,16 @@ func fetchToFile(ctx context.Context, url string, headers map[string]string, ret
 			continue
 		}
 
+		// Anti-bot layers and CDNs answer some image URLs with a web page or a JSON
+		// error under status 200. Judge by the content: image hosts often send a
+		// wrong Content-Type.
+		body := bufio.NewReader(resp.Body)
+		if head, _ := body.Peek(512); len(head) > 0 && strings.HasPrefix(http.DetectContentType(head), "text/") {
+			drainClose(resp.Body)
+			lastErr = fmt.Errorf("got text instead of an image")
+			continue
+		}
+
 		ext := extFor(url, resp.Header.Get("Content-Type"))
 		dst := filepath.Join(dir, fmt.Sprintf("%04d%s", index+1, ext))
 		f, err := os.Create(dst)
@@ -166,7 +177,7 @@ func fetchToFile(ctx context.Context, url string, headers map[string]string, ret
 			resp.Body.Close()
 			return Page{}, err // local FS error — not retryable
 		}
-		n, copyErr := io.Copy(f, resp.Body)
+		n, copyErr := io.Copy(f, body)
 		resp.Body.Close()
 		closeErr := f.Close()
 		if copyErr != nil {
