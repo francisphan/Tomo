@@ -485,24 +485,27 @@ func downloadFrom(ctx context.Context, src source.Source, manga *model.Manga, cf
 	return done, failed, interrupted, nil
 }
 
-// seriesDirs returns the folders that may already hold chapters of a series.
+// seriesDirs returns the folders that may already hold chapters of a series. A
+// very long title is cut to fit, unless a folder with the uncut name is already
+// there (macOS and Windows allow longer names than Linux). All the folders get
+// the same name, because chapters are filed in the library under the name of the
+// folder in cfg.out.
 func seriesDirs(cfg config, title string) []string {
-	dirs := []string{seriesFolder(cfg.out, title)}
+	parents := []string{cfg.out}
 	if cfg.library != "" {
-		dirs = append(dirs, seriesFolder(cfg.library, title))
+		parents = append(parents, cfg.library)
+	}
+	name := naming.Folder(title)
+	for _, p := range parents {
+		if _, err := os.Stat(filepath.Join(p, naming.Sanitize(title))); err == nil {
+			name = naming.Sanitize(title)
+		}
+	}
+	dirs := make([]string, len(parents))
+	for i, p := range parents {
+		dirs[i] = filepath.Join(p, name)
 	}
 	return dirs
-}
-
-// seriesFolder returns a series' folder in parent. A very long title is cut to
-// fit, unless a folder with the uncut name is already there (macOS and Windows
-// allow longer names than Linux).
-func seriesFolder(parent, title string) string {
-	dir := filepath.Join(parent, naming.Sanitize(title))
-	if _, err := os.Stat(dir); err == nil {
-		return dir
-	}
-	return filepath.Join(parent, naming.Folder(title))
 }
 
 // seriesTitle picks the title to file a series under after a fallback. Sources
@@ -769,8 +772,12 @@ func chapterRetryBackoff(attempt int) time.Duration {
 	return time.Duration(attempt)*800*time.Millisecond + time.Duration(rand.Intn(400))*time.Millisecond
 }
 
-// tempPath reserves a unique hidden file in dir.
+// tempPath reserves a unique hidden file in dir. It creates dir again if it is
+// gone: an overlapping refresh-library.sh removes empty series folders.
 func tempPath(dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
 	f, err := os.CreateTemp(dir, ".tomo-*.part")
 	if err != nil {
 		return "", err

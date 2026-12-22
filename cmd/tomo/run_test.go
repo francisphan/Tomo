@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"tomo/internal/cbz"
@@ -322,5 +323,58 @@ func TestRunRecognisesNamesCutByOlderVersions(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(out, c.title, naming.ChapterFile(c.title, "1", ""))); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+// An overlapping refresh-library.sh deletes empty folders from the holding
+// folder, so a series' folder can vanish before its first chapter is written.
+func TestRunRecreatesSeriesFolderRemovedMidRun(t *testing.T) {
+	stubSites(t, weebRoutes(t, "Series", "Chapter 1", "Chapter 2"))
+	out := t.TempDir()
+	var mu sync.Mutex
+	images := 0
+	stub := httpx.Client.Transport.(roundTripper)
+	httpx.Client.Transport = roundTripper(func(r *http.Request) *http.Response {
+		if r.URL.Host == "img.example.com" {
+			mu.Lock()
+			defer mu.Unlock()
+			if images++; images == 1 {
+				if err := os.Remove(filepath.Join(out, "Series")); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+		return stub(r)
+	})
+
+	if err := run(config{out: out, noFallback: true}, weebURL); err != nil {
+		t.Error(err)
+	}
+	wantFiles(t, out, "Series/Series - Chapter 0001.cbz", "Series/Series - Chapter 0002.cbz")
+	if images != 2 {
+		t.Errorf("fetched %d pages, want 2", images)
+	}
+}
+
+// The refresh script files new chapters under the holding folder's name, so
+// that has to be the name the library already uses, even if it is over the limit.
+func TestRunUsesLibrarysLongFolderName(t *testing.T) {
+	title := strings.Repeat("あ", 83) // 249 bytes: Linux takes it, naming.Folder cuts it
+	stubSites(t, weebRoutes(t, title, "Chapter 1", "Chapter 2"))
+	one, two := naming.ChapterFile(title, "1", ""), naming.ChapterFile(title, "2", "")
+
+	for _, holder := range []string{"library", "holding folder"} {
+		out, library := t.TempDir(), t.TempDir()
+		want := []string{title + "/" + two}
+		if holder == "library" {
+			touch(t, filepath.Join(library, title, one))
+		} else {
+			touch(t, filepath.Join(out, title, one))
+			want = []string{title + "/" + one, title + "/" + two}
+		}
+		if err := run(config{out: out, library: library}, weebURL); err != nil {
+			t.Fatal(err)
+		}
+		wantFiles(t, out, want...)
 	}
 }
