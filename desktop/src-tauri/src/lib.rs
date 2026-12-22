@@ -3,7 +3,7 @@
 // frontend — search returns the parsed result, download streams NDJSON progress
 // events as `tomo://progress`.
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{async_runtime::Receiver, AppHandle, Emitter, Manager};
 use tauri_plugin_shell::{process::CommandEvent, ShellExt};
 
 /// Search every searchable source (or just `source`) and return the parsed JSON.
@@ -43,7 +43,8 @@ async fn search(
 }
 
 /// Download a series, emitting each NDJSON progress line as a `tomo://progress`
-/// event. Resolves when the sidecar exits.
+/// event. Resolves when the sidecar exits, or fails with its stderr if it exits
+/// with an error.
 #[tauri::command]
 async fn download(
     app: AppHandle,
@@ -58,7 +59,7 @@ async fn download(
     }
     args.push(url);
 
-    let (mut rx, _child) = app
+    let (rx, _child) = app
         .shell()
         .sidecar("tomo")
         .map_err(|e| e.to_string())?
@@ -66,20 +67,44 @@ async fn download(
         .spawn()
         .map_err(|e| e.to_string())?;
 
+    relay(rx, |v| {
+        let _ = app.emit("tomo://progress", v);
+    })
+    .await
+}
+
+/// Pass each NDJSON line of a running download to `emit` until the sidecar
+/// exits. Stderr can still arrive after `Terminated`, so read to the end.
+async fn relay(mut rx: Receiver<CommandEvent>, emit: impl Fn(Value)) -> Result<(), String> {
+    let mut code = None;
+    let mut stderr = Vec::new();
     while let Some(event) = rx.recv().await {
         match event {
             CommandEvent::Stdout(line) => {
                 if let Ok(v) = serde_json::from_slice::<Value>(&line) {
-                    let _ = app.emit("tomo://progress", v);
+                    emit(v);
                 }
+            }
+            CommandEvent::Stderr(line) => {
+                stderr.extend(line);
             }
             CommandEvent::Error(err) => {
                 return Err(err);
             }
+            CommandEvent::Terminated(payload) => {
+                code = payload.code;
+            }
             _ => {}
         }
     }
-    Ok(())
+    if code == Some(0) {
+        return Ok(());
+    }
+    let msg = String::from_utf8_lossy(&stderr).trim().to_string();
+    if msg.is_empty() {
+        return Err("tomo stopped unexpectedly".to_string());
+    }
+    Err(msg)
 }
 
 /// A sensible default output directory (~/Downloads/Tomo, falling back to home).
@@ -102,4 +127,60 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![search, download, default_output_dir])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use tauri::async_runtime::{block_on, channel};
+    use tauri_plugin_shell::process::TerminatedPayload;
+
+    fn run_relay(events: Vec<CommandEvent>) -> (Result<(), String>, Vec<Value>) {
+        let seen = RefCell::new(Vec::new());
+        let res = block_on(async {
+            let (tx, rx) = channel(events.len());
+            for e in events {
+                tx.send(e).await.unwrap();
+            }
+            drop(tx);
+            relay(rx, |v| seen.borrow_mut().push(v)).await
+        });
+        (res, seen.into_inner())
+    }
+
+    fn exit(code: Option<i32>) -> CommandEvent {
+        CommandEvent::Terminated(TerminatedPayload { code, signal: None })
+    }
+
+    #[test]
+    fn early_failure_returns_stderr() {
+        let (res, seen) = run_relay(vec![
+            CommandEvent::Stdout(br#"{"event":"fetching"}"#.to_vec()),
+            exit(Some(1)),
+            CommandEvent::Stderr(b"error: no source matches\n".to_vec()),
+            CommandEvent::Stderr(b"run tomo with no args\n".to_vec()),
+        ]);
+        assert_eq!(
+            res,
+            Err("error: no source matches\nrun tomo with no args".to_string())
+        );
+        assert_eq!(seen.len(), 1);
+    }
+
+    #[test]
+    fn killed_without_output_is_an_error() {
+        assert!(run_relay(vec![exit(None)]).0.is_err());
+    }
+
+    #[test]
+    fn success_ignores_stderr_notes() {
+        let (res, seen) = run_relay(vec![
+            CommandEvent::Stderr(b"note: something minor".to_vec()),
+            CommandEvent::Stdout(br#"{"event":"done"}"#.to_vec()),
+            exit(Some(0)),
+        ]);
+        assert_eq!(res, Ok(()));
+        assert_eq!(seen.len(), 1);
+    }
 }

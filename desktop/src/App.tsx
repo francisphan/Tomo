@@ -80,7 +80,6 @@ export default function App() {
       }
       return next;
     });
-    if (e.event === 'done') setPhase('done');
   }
 
   async function runSearch() {
@@ -114,8 +113,10 @@ export default function App() {
       await download(picked.url, chapters.trim(), out.trim());
     } catch (err) {
       setError(String(err));
-      setPhase('done');
     }
+    // The sidecar exiting ends the download, not a 'done' event: a run that
+    // fails early sends none, and one that switches source sends several.
+    setPhase('done');
   }
 
   const totalHits = useMemo(
