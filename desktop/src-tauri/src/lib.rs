@@ -92,7 +92,11 @@ async fn download(
         let _ = app.emit("tomo://progress", v);
     })
     .await;
-    downloads.0.lock().unwrap().remove(&pid);
+    // relay can give up while the sidecar still runs; if it has exited, this
+    // does nothing.
+    if let Some(child) = downloads.0.lock().unwrap().remove(&pid) {
+        let _ = child.kill();
+    }
     res
 }
 
