@@ -94,11 +94,12 @@ count_cbz() { find "$STAGING_DIR" -name '*.cbz' 2>/dev/null | wc -l; }
 
 # Move chapter $1 to $2 in the library. The library is often on another disk,
 # where a plain mv is a copy that leaves a truncated file behind if it fails, so
-# copy under a hidden name first and only then rename.
+# copy under a hidden name first and only then rename. The name is this run's own,
+# so overlapping runs can't rename each other's copies.
 add_to_library() {
   local dir tmp
   dir="$(dirname "$2")"
-  tmp="$dir/.tomo-incoming.part"
+  tmp="$dir/.tomo-incoming.$$.part"
   if mkdir -p "$dir" && cp -- "$1" "$tmp" && sync "$tmp" && mv -f -- "$tmp" "$2"; then
     rm -f -- "$1"
   else
@@ -113,6 +114,8 @@ add_to_library() {
 release_checked() {
   local f series dest out
   moved=0 held=0
+  # Copies left by a run that was killed; a fresh one may belong to another run.
+  find "$MANGA_LIBRARY/" -name '.tomo-incoming.*.part' -mmin +1440 -delete 2>/dev/null || true
   while IFS= read -r -d '' f; do
     series="$(basename "$(dirname "$f")")"
     dest="$MANGA_LIBRARY/$series/$(basename "$f")"

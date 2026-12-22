@@ -397,9 +397,11 @@ func run(cfg config, seriesURL string) error {
 		rep.warn(fmt.Sprintf("%d chapter(s) on %s can't be downloaded%s",
 			manga.Excluded, src.Name(), reason))
 	}
+	titles := []string{manga.Title} // as each source used so far writes it
 	if len(manga.Chapters) == 0 && !cfg.noFallback {
 		if fbSrc, fbManga := tryFallback(ctx, src, manga, rep, map[string]bool{src.Name(): true}); fbSrc != nil {
-			cfg.name = fallbackName(cfg, manga.Title, fbManga.Title)
+			titles = append(titles, fbManga.Title)
+			fbManga.Title = seriesTitle(cfg, titles)
 			src, manga = fbSrc, fbManga
 		}
 	}
@@ -434,7 +436,8 @@ func run(cfg config, seriesURL string) error {
 		}
 		if failed > 0 && done == 0 && !cfg.noFallback {
 			if fbSrc, fbManga := tryFallback(ctx, src, manga, rep, tried); fbSrc != nil {
-				cfg.name = fallbackName(cfg, manga.Title, fbManga.Title)
+				titles = append(titles, fbManga.Title)
+				fbManga.Title = seriesTitle(cfg, titles)
 				src, manga = fbSrc, fbManga
 				continue
 			}
@@ -491,19 +494,18 @@ func seriesDirs(cfg config, title string) []string {
 	return dirs
 }
 
-// fallbackName picks the series name to use after a fallback. The two sources
-// may write the title with different casing, which on Linux would start a second
-// folder, so the original title is kept unless only the fallback's title already
-// has chapters. An explicit -name always wins.
-func fallbackName(cfg config, origTitle, fallbackTitle string) string {
-	if cfg.name != "" {
-		return cfg.name
+// seriesTitle picks the title to file a series under after a fallback. Sources
+// may write it with different casing, which on Linux would start a second
+// folder, so it returns the first of titles (original source first) that already
+// has chapters, or the original when none has. "Untitled" is what a failed title
+// lookup gives, so chapters in that folder say nothing about this series.
+func seriesTitle(cfg config, titles []string) string {
+	for _, t := range titles {
+		if naming.Sanitize(t) != "Untitled" && len(existingChapters(seriesDirs(cfg, t)...)) > 0 {
+			return t
+		}
 	}
-	if len(existingChapters(seriesDirs(cfg, origTitle)...)) == 0 &&
-		len(existingChapters(seriesDirs(cfg, fallbackTitle)...)) > 0 {
-		return fallbackTitle
-	}
-	return origTitle
+	return titles[0]
 }
 
 // tryFallback looks for the same series on another searchable source when the

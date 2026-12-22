@@ -146,6 +146,45 @@ func TestRunFallbackKeepsSeriesFolder(t *testing.T) {
 	}
 }
 
+// MangaDex lists nothing, MangaK's chapters all fail, Weeb Central works.
+func TestRunSecondFallbackKeepsSeriesFolder(t *testing.T) {
+	const orig, first, second = "SPY x FAMILY", "Spy X Family", "Spy x Family"
+	cases := []struct{ name, mangak, have, want string }{
+		{"library named after MangaDex", first, orig, orig},
+		{"library named after the first fallback", first, first, first},
+		{"library named after the second fallback", first, second, second},
+		{"no library yet", first, "", orig},
+		{"old Untitled folder, first fallback without a title", "", "Untitled", orig},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			routes := weebRoutes(t, second, "Mission 1", "Mission 2")
+			addMangaDex(routes, orig)
+			routes["mangak.io/search"] = `"url":"/spy","name":"` + first + `"`
+			routes["mangak.io/spy"] = `<a href="/spy/chapter-3">`
+			if c.mangak != "" {
+				routes["mangak.io/spy"] += `<meta property="og:title" content="` + c.mangak + `">`
+			}
+			stubSites(t, routes)
+
+			out, library := t.TempDir(), t.TempDir()
+			want := []string{c.want + "/" + c.want + " - Chapter 0002 - Mission 2.cbz"}
+			if c.have == c.want {
+				touch(t, filepath.Join(library, c.have, c.have+" - Chapter 0001.cbz"))
+			} else {
+				want = append([]string{c.want + "/" + c.want + " - Chapter 0001 - Mission 1.cbz"}, want...)
+				if c.have != "" {
+					touch(t, filepath.Join(library, c.have, "Other - Chapter 0001.cbz"))
+				}
+			}
+			if err := run(config{out: out, library: library, lang: "en"}, mdURL); err != nil {
+				t.Fatal(err)
+			}
+			wantFiles(t, out, want...)
+		})
+	}
+}
+
 func TestRunDoesNotFallBackForOtherLanguages(t *testing.T) {
 	routes := weebRoutes(t, "Spy x Family", "Mission 1")
 	addMangaDex(routes, "Spy x Family") // no chapters in Spanish
